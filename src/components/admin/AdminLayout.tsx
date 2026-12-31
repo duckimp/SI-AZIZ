@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation'
 import { Profile } from '@/lib/types'
 import {
   LayoutDashboard, CalendarCheck, Users, BarChart3, QrCode,
-  LogOut, Menu, X, ChevronRight, Database
+  LogOut, Menu, X, ChevronRight, Database, CalendarOff
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -26,6 +26,7 @@ const menuItems = [
   { key: 'guru', label: 'Manajemen Guru', href: '/admin/guru', icon: Users },
   { key: 'laporan', label: 'Laporan & Export', href: '/admin/laporan', icon: BarChart3 },
   { key: 'qr', label: 'Kelola QR Code', href: '/admin/qr', icon: QrCode },
+  { key: 'libur', label: 'Kalender Libur', href: '/admin/libur', icon: CalendarOff },
   { key: 'backup', label: 'Backup & Restore', href: '/admin/backup', icon: Database },
 ]
 
@@ -35,6 +36,7 @@ function resolveActiveMenu(pathname: string, activeMenu?: string) {
   if (pathname.startsWith('/admin/guru')) return 'guru'
   if (pathname.startsWith('/admin/laporan')) return 'laporan'
   if (pathname.startsWith('/admin/qr')) return 'qr'
+  if (pathname.startsWith('/admin/libur')) return 'libur'
   if (pathname.startsWith('/admin/backup')) return 'backup'
   return 'dashboard'
 }

@@ -441,6 +441,7 @@ export async function setCustomHoliday(date: string, isHoliday: boolean, reason?
 
   revalidateTag('school-settings')
   revalidatePath('/admin')
+  revalidatePath('/admin/libur')
   revalidatePath('/guru')
   return { success: true }
 }
