@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Attendance, Profile, SchoolSettings } from '@/lib/types'
 import { getAttendanceReport, updateAttendanceKeterangan } from '@/app/actions/admin'
 import { formatTime, getTodayDate, getAttendanceTimeDetails, getAttendanceStatusLabel } from '@/lib/utils'
+import type { MonthlyRecapRow } from '@/lib/exportAttendancePdf'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
-import { FileSpreadsheet, Search, Download, Loader2, Pencil, FileText } from 'lucide-react'
+import { FileSpreadsheet, Search, Download, Loader2, Pencil, FileText, BarChart3 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
 interface Props {
@@ -83,6 +84,57 @@ export default function LaporanPage({ guruList, settings }: Props) {
     const { exportAttendancePdf } = await import('@/lib/exportAttendancePdf')
     exportAttendancePdf(filteredData, startDate, endDate, selectedStatus, settings)
   }
+
+  async function handleExportRecapPdf() {
+    const { exportMonthlyRecapPdf } = await import('@/lib/exportAttendancePdf')
+    exportMonthlyRecapPdf(recapRows, startDate, endDate)
+  }
+
+  const recapRows: MonthlyRecapRow[] = useMemo(() => {
+    const targetGurus =
+      selectedGuru === 'all' ? guruList : guruList.filter((g) => g.id === selectedGuru)
+
+    return targetGurus.map((guru) => {
+      const rows = data.filter((r) => r.user_id === guru.id)
+      const hadirRows = rows.filter((r) => r.status_kehadiran === 'Hadir')
+      const tepatWaktu = hadirRows.filter((r) => r.status_masuk !== 'Terlambat').length
+      const terlambat = hadirRows.filter((r) => r.status_masuk === 'Terlambat').length
+      const izin = rows.filter((r) => r.status_kehadiran === 'Izin').length
+      const sakit = rows.filter((r) => r.status_kehadiran === 'Sakit').length
+      const alpha = rows.filter((r) => r.status_kehadiran === 'Alpha').length
+      const total = hadirRows.length + izin + sakit + alpha
+      const persentase = total > 0 ? Math.round((hadirRows.length / total) * 100) : 0
+
+      return {
+        nama: guru.nama,
+        nip: guru.nip,
+        hadir: hadirRows.length,
+        tepatWaktu,
+        terlambat,
+        izin,
+        sakit,
+        alpha,
+        total,
+        persentase,
+      }
+    })
+  }, [data, guruList, selectedGuru])
+
+  const recapTotals = useMemo(
+    () =>
+      recapRows.reduce(
+        (acc, r) => ({
+          tepatWaktu: acc.tepatWaktu + r.tepatWaktu,
+          terlambat: acc.terlambat + r.terlambat,
+          izin: acc.izin + r.izin,
+          sakit: acc.sakit + r.sakit,
+          alpha: acc.alpha + r.alpha,
+          total: acc.total + r.total,
+        }),
+        { tepatWaktu: 0, terlambat: 0, izin: 0, sakit: 0, alpha: 0, total: 0 }
+      ),
+    [recapRows]
+  )
 
   function openEditKeterangan(row: Attendance) {
     setSelectedRow(row)
@@ -192,6 +244,105 @@ export default function LaporanPage({ guruList, settings }: Props) {
           </div>
         </div>
       </div>
+
+      {/* Rekap Persentase Kehadiran & Chart */}
+      {searched && recapRows.length > 0 && recapTotals.total > 0 && (
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5 animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                <BarChart3 size={18} className="text-emerald-600" />
+                Rekap Persentase Kehadiran ({startDate} s.d. {endDate})
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Ringkasan proporsi kehadiran dan grafik per guru (siap cetak 1 lembar A4)
+              </p>
+            </div>
+            <Button
+              type="button"
+              onClick={handleExportRecapPdf}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm px-4 py-2 rounded-xl flex items-center gap-2 shrink-0"
+            >
+              <FileText size={14} />
+              Export Rekap 1 Lembar PDF
+            </Button>
+          </div>
+
+          {/* Stacked Bar Chart Distribusi Keseluruhan */}
+          <div className="space-y-2">
+            <div className="h-4 w-full rounded-full overflow-hidden flex bg-gray-100">
+              {recapTotals.tepatWaktu > 0 && (
+                <div
+                  style={{ width: `${(recapTotals.tepatWaktu / recapTotals.total) * 100}%` }}
+                  className="bg-emerald-500 h-full"
+                  title={`Tepat Waktu: ${recapTotals.tepatWaktu}`}
+                />
+              )}
+              {recapTotals.terlambat > 0 && (
+                <div
+                  style={{ width: `${(recapTotals.terlambat / recapTotals.total) * 100}%` }}
+                  className="bg-amber-500 h-full"
+                  title={`Terlambat: ${recapTotals.terlambat}`}
+                />
+              )}
+              {recapTotals.izin > 0 && (
+                <div
+                  style={{ width: `${(recapTotals.izin / recapTotals.total) * 100}%` }}
+                  className="bg-purple-500 h-full"
+                  title={`Izin: ${recapTotals.izin}`}
+                />
+              )}
+              {recapTotals.sakit > 0 && (
+                <div
+                  style={{ width: `${(recapTotals.sakit / recapTotals.total) * 100}%` }}
+                  className="bg-blue-500 h-full"
+                  title={`Sakit: ${recapTotals.sakit}`}
+                />
+              )}
+              {recapTotals.alpha > 0 && (
+                <div
+                  style={{ width: `${(recapTotals.alpha / recapTotals.total) * 100}%` }}
+                  className="bg-red-500 h-full"
+                  title={`Alpha: ${recapTotals.alpha}`}
+                />
+              )}
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs text-gray-600">
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Tepat Waktu: <strong>{recapTotals.tepatWaktu}</strong></span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Terlambat: <strong>{recapTotals.terlambat}</strong></span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-purple-500" /> Izin: <strong>{recapTotals.izin}</strong></span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Sakit: <strong>{recapTotals.sakit}</strong></span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Alpha: <strong>{recapTotals.alpha}</strong></span>
+            </div>
+          </div>
+
+          {/* Horizontal Bar Chart per Guru */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            {recapRows.map((row) => (
+              <div key={row.nama} className="p-3 rounded-xl border border-gray-100 bg-gray-50/60 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-gray-800 truncate">{row.nama}</span>
+                  <span className="font-bold tabular-nums shrink-0 text-gray-700">
+                    {row.persentase}% <span className="font-normal text-gray-400">({row.hadir}/{row.total})</span>
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
+                  <div
+                    style={{ width: `${row.persentase}%` }}
+                    className={`h-full rounded-full transition-all ${
+                      row.persentase >= 90
+                        ? 'bg-emerald-500'
+                        : row.persentase >= 75
+                        ? 'bg-amber-500'
+                        : 'bg-red-500'
+                    }`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Results */}
       {searched && (

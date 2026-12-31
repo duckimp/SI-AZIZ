@@ -149,6 +149,18 @@ export async function deleteGuru(id: string) {
   return { success: true }
 }
 
+export async function resetGuruPassword(id: string, newPassword: string) {
+  if (!newPassword || newPassword.length < 6) {
+    return { success: false, error: 'Password minimal 6 karakter.' }
+  }
+  const admin = createAdminClient()
+  const { error } = await admin.auth.admin.updateUserById(id, {
+    password: newPassword,
+  })
+  if (error) return { success: false, error: error.message }
+  return { success: true }
+}
+
 // ── MANUAL ATTENDANCE ─────────────────────────────────────────────────────────
 
 export async function getAttendanceManagementData(date: string) {

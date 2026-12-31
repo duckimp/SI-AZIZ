@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Profile } from '@/lib/types'
-import { createGuru, updateGuru, deleteGuru, inputManualAttendance } from '@/app/actions/admin'
+import { createGuru, updateGuru, deleteGuru, resetGuruPassword, inputManualAttendance } from '@/app/actions/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { UserPlus, Pencil, Trash2, CalendarPlus, Users, Loader2 } from 'lucide-react'
+import { UserPlus, Pencil, Trash2, CalendarPlus, Users, Loader2, KeyRound } from 'lucide-react'
 import { getTodayDate } from '@/lib/utils'
 
 interface Props {
@@ -23,6 +23,8 @@ export default function GuruManagement({ guruList: initialList }: Props) {
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [manualDialogOpen, setManualDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [resetDialogOpen, setResetDialogOpen] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
   const [selectedGuru, setSelectedGuru] = useState<Profile | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [manualStatus, setManualStatus] = useState<'Izin' | 'Sakit' | 'Alpha'>('Izin')
@@ -84,6 +86,22 @@ export default function GuruManagement({ guruList: initialList }: Props) {
       setDeleteDialogOpen(false)
     } else {
       showMessage('error', result.error ?? 'Terjadi kesalahan')
+    }
+  }
+
+  // Reset Password Guru
+  async function handleResetPassword(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!selectedGuru || isLoading) return
+    setIsLoading(true)
+    const result = await resetGuruPassword(selectedGuru.id, newPassword)
+    setIsLoading(false)
+    if (result.success) {
+      showMessage('success', `Password ${selectedGuru.nama} berhasil direset!`)
+      setResetDialogOpen(false)
+      setNewPassword('')
+    } else {
+      showMessage('error', result.error ?? 'Gagal mereset password')
     }
   }
 
@@ -175,6 +193,13 @@ export default function GuruManagement({ guruList: initialList }: Props) {
                         title="Input Manual"
                       >
                         <CalendarPlus size={15} />
+                      </button>
+                      <button
+                        onClick={() => { setSelectedGuru(guru); setNewPassword(''); setResetDialogOpen(true) }}
+                        className="p-2 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors"
+                        title="Reset Password"
+                      >
+                        <KeyRound size={15} />
                       </button>
                       <button
                         onClick={() => { setSelectedGuru(guru); setEditDialogOpen(true) }}
@@ -299,6 +324,36 @@ export default function GuruManagement({ guruList: initialList }: Props) {
               <Button type="submit" className="btn-emerald disabled:opacity-60 disabled:cursor-not-allowed disabled:pointer-events-none" disabled={isLoading}>
                 {isLoading ? <Loader2 size={16} className="animate-spin mr-2" /> : null}
                 {isLoading ? 'Menyimpan...' : 'Simpan'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Dialog */}
+      <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Reset Password — {selectedGuru?.nama}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleResetPassword} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="reset-password">Password Baru (min. 6 karakter)</Label>
+              <Input
+                id="reset-password"
+                type="text"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Masukkan password baru..."
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setResetDialogOpen(false)}>Batal</Button>
+              <Button type="submit" disabled={isLoading} className="bg-amber-600 hover:bg-amber-700">
+                {isLoading ? <Loader2 size={16} className="animate-spin mr-2" /> : null}
+                {isLoading ? 'Menyimpan...' : 'Simpan Password'}
               </Button>
             </DialogFooter>
           </form>
