@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
 import { getAttendanceStatus, getTodayDate, getCurrentTime, getTodayDayOfWeek } from '@/lib/utils'
 
 export async function scanAttendance(qrToken: string, distance: number) {
@@ -58,6 +58,7 @@ export async function scanAttendance(qrToken: string, distance: number) {
 
       if (error) return { success: false, message: `Error: ${error.message}` }
 
+      revalidateTag('attendances')
       revalidatePath('/guru')
       return {
         success: true,
@@ -87,6 +88,7 @@ export async function scanAttendance(qrToken: string, distance: number) {
 
   if (error) return { success: false, message: `Error: ${error.message}` }
 
+  revalidateTag('attendances')
   revalidatePath('/guru')
   return {
     success: true,

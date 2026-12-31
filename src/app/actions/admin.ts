@@ -1,27 +1,54 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache'
+
+// ── CACHED READERS ────────────────────────────────────────────────────────────
+
+const getCachedAllGuru = unstable_cache(
+  async () => {
+    const admin = createAdminClient()
+    const { data } = await admin
+      .from('profiles')
+      .select('*')
+      .eq('role', 'guru')
+      .order('nama')
+    return data ?? []
+  },
+  ['all-guru'],
+  { tags: ['guru'], revalidate: 300 }
+)
+
+const getCachedSchoolSettings = unstable_cache(
+  async () => {
+    const admin = createAdminClient()
+    const { data } = await admin.from('school_settings').select('*').eq('id', 1).single()
+    return data
+  },
+  ['school-settings'],
+  { tags: ['school-settings'], revalidate: 300 }
+)
+
+const getCachedAttendancesByDate = unstable_cache(
+  async (date: string) => {
+    const admin = createAdminClient()
+    const { data } = await admin
+      .from('attendances')
+      .select('*')
+      .eq('tanggal', date)
+    return data ?? []
+  },
+  ['attendances-by-date'],
+  { tags: ['attendances'], revalidate: 60 }
+)
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
 
 export async function getAdminDashboardData(date: string) {
-  const admin = createAdminClient()
-
-  const [{ data: profiles }, { data: attendances }] = await Promise.all([
-    admin
-      .from('profiles')
-      .select('id, nama, nip')
-      .eq('role', 'guru')
-      .order('nama'),
-    admin
-      .from('attendances')
-      .select('user_id, status_kehadiran, status_masuk, waktu_masuk, waktu_pulang')
-      .eq('tanggal', date),
+  const [guruProfiles, attendanceRows] = await Promise.all([
+    getCachedAllGuru(),
+    getCachedAttendancesByDate(date),
   ])
-
-  const guruProfiles = profiles ?? []
-  const attendanceRows = attendances ?? []
   const attendanceByUser = new Map(attendanceRows.map((attendance) => [attendance.user_id, attendance]))
 
   const totalGuru = guruProfiles.length
@@ -61,13 +88,7 @@ export async function getTodayAttendanceList(date: string) {
 // ── GURU CRUD ─────────────────────────────────────────────────────────────────
 
 export async function getAllGuru() {
-  const admin = createAdminClient()
-  const { data } = await admin
-    .from('profiles')
-    .select('*')
-    .eq('role', 'guru')
-    .order('nama')
-  return data ?? []
+  return getCachedAllGuru()
 }
 
 export async function createGuru(formData: {
@@ -97,6 +118,7 @@ export async function createGuru(formData: {
 
   if (profileError) return { success: false, error: profileError.message }
 
+  revalidateTag('guru')
   revalidatePath('/admin/guru')
   return { success: true }
 }
@@ -109,6 +131,7 @@ export async function updateGuru(id: string, formData: { nama: string; nip: stri
     .eq('id', id)
 
   if (error) return { success: false, error: error.message }
+  revalidateTag('guru')
   revalidatePath('/admin/guru')
   return { success: true }
 }
@@ -117,6 +140,7 @@ export async function deleteGuru(id: string) {
   const admin = createAdminClient()
   const { error } = await admin.auth.admin.deleteUser(id)
   if (error) return { success: false, error: error.message }
+  revalidateTag('guru')
   revalidatePath('/admin/guru')
   return { success: true }
 }
@@ -124,15 +148,10 @@ export async function deleteGuru(id: string) {
 // ── MANUAL ATTENDANCE ─────────────────────────────────────────────────────────
 
 export async function getAttendanceManagementData(date: string) {
-  const admin = createAdminClient()
-
-  const [{ data: profiles }, { data: attendances }] = await Promise.all([
-    admin.from('profiles').select('id, nama, nip').eq('role', 'guru').order('nama'),
-    admin.from('attendances').select('*').eq('tanggal', date),
+  const [guruProfiles, attendanceRows] = await Promise.all([
+    getCachedAllGuru(),
+    getCachedAttendancesByDate(date),
   ])
-
-  const guruProfiles = profiles ?? []
-  const attendanceRows = attendances ?? []
   const attendanceByUser = new Map(attendanceRows.map((att) => [att.user_id, att]))
 
   const list = guruProfiles.map((profile) => ({
@@ -171,6 +190,7 @@ export async function inputManualAttendance(data: {
     }, { onConflict: 'user_id,tanggal' })
 
   if (error) return { success: false, error: error.message }
+  revalidateTag('attendances')
   revalidatePath('/admin')
   revalidatePath('/admin/absensi')
   return { success: true }
@@ -213,6 +233,7 @@ export async function upsertFullAttendance(data: {
 
   if (error) return { success: false, error: error.message }
 
+  revalidateTag('attendances')
   revalidatePath('/admin')
   revalidatePath('/admin/absensi')
   revalidatePath('/admin/laporan')
@@ -244,6 +265,7 @@ export async function bulkFillWaktuPulang(tanggal: string, waktuPulang: string) 
 
   if (updateError) return { success: false, error: updateError.message }
 
+  revalidateTag('attendances')
   revalidatePath('/admin')
   revalidatePath('/admin/absensi')
   revalidatePath('/admin/laporan')
@@ -260,6 +282,7 @@ export async function deleteAttendanceRecord(userId: string, tanggal: string) {
 
   if (error) return { success: false, error: error.message }
 
+  revalidateTag('attendances')
   revalidatePath('/admin')
   revalidatePath('/admin/absensi')
   revalidatePath('/admin/laporan')
@@ -303,6 +326,7 @@ export async function updateAttendanceKeterangan(data: {
     .eq('id', data.id)
 
   if (error) return { success: false, error: error.message }
+  revalidateTag('attendances')
   revalidatePath('/admin/laporan')
   return { success: true }
 }
@@ -310,9 +334,7 @@ export async function updateAttendanceKeterangan(data: {
 // ── SCHOOL SETTINGS ────────────────────────────────────────────────────────────
 
 export async function getSchoolSettings() {
-  const admin = createAdminClient()
-  const { data } = await admin.from('school_settings').select('*').eq('id', 1).single()
-  return data
+  return getCachedSchoolSettings()
 }
 
 export async function resetQrToken(newToken: string) {
@@ -323,6 +345,7 @@ export async function resetQrToken(newToken: string) {
     .eq('id', 1)
 
   if (error) return { success: false, error: error.message }
+  revalidateTag('school-settings')
   revalidatePath('/admin/qr')
   return { success: true }
 }
@@ -335,6 +358,7 @@ export async function updateJadwalHarian(jadwal: Record<string, { masuk: string;
     .eq('id', 1)
 
   if (error) return { success: false, error: error.message }
+  revalidateTag('school-settings')
   revalidatePath('/admin/qr')
   return { success: true }
 }
@@ -408,6 +432,9 @@ export async function importSystemData(payload: any) {
     if (attendancesError) return { success: false, error: `Gagal restore absensi: ${attendancesError.message}` }
   }
 
+  revalidateTag('guru')
+  revalidateTag('school-settings')
+  revalidateTag('attendances')
   revalidatePath('/admin')
   revalidatePath('/admin/guru')
   revalidatePath('/admin/laporan')

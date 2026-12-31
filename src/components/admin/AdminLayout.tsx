@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 
 import { Profile } from '@/lib/types'
 import {
@@ -15,7 +16,7 @@ import LogoutModal from '@/components/LogoutModal'
 
 interface Props {
   profile: Profile
-  activeMenu: string
+  activeMenu?: string
   children: React.ReactNode
 }
 
@@ -28,7 +29,19 @@ const menuItems = [
   { key: 'backup', label: 'Backup & Restore', href: '/admin/backup', icon: Database },
 ]
 
+function resolveActiveMenu(pathname: string, activeMenu?: string) {
+  if (activeMenu) return activeMenu
+  if (pathname.startsWith('/admin/absensi')) return 'absensi'
+  if (pathname.startsWith('/admin/guru')) return 'guru'
+  if (pathname.startsWith('/admin/laporan')) return 'laporan'
+  if (pathname.startsWith('/admin/qr')) return 'qr'
+  if (pathname.startsWith('/admin/backup')) return 'backup'
+  return 'dashboard'
+}
+
 export default function AdminLayout({ profile, activeMenu, children }: Props) {
+  const pathname = usePathname()
+  const currentMenu = resolveActiveMenu(pathname, activeMenu)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showLogoutModal, setShowLogoutModal] = useState(false)
 
@@ -70,7 +83,7 @@ export default function AdminLayout({ profile, activeMenu, children }: Props) {
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {menuItems.map((item) => {
             const Icon = item.icon
-            const isActive = activeMenu === item.key
+            const isActive = currentMenu === item.key
             return (
               <Link
                 key={item.key}
@@ -121,7 +134,7 @@ export default function AdminLayout({ profile, activeMenu, children }: Props) {
             </button>
             <div>
               <h1 className="text-gray-900 font-bold text-lg">
-                {menuItems.find(m => m.key === activeMenu)?.label ?? 'Dashboard'}
+                {menuItems.find(m => m.key === currentMenu)?.label ?? 'Dashboard'}
               </h1>
               <p className="text-gray-500 text-xs hidden sm:block">MI Nur Aziz • Sistem Informasi Absensi</p>
             </div>
