@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useTransition } from 'react'
-import { getAttendanceManagementData, upsertFullAttendance, bulkFillWaktuPulang, deleteAttendanceRecord } from '@/app/actions/admin'
+import { getAttendanceManagementData, upsertFullAttendance, bulkFillWaktuPulang, bulkFillWaktuMasuk, deleteAttendanceRecord } from '@/app/actions/admin'
 import { formatTime } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,6 +73,11 @@ export default function AbsensiManagement({ initialDate, initialList, initialSta
   const [bulkModalOpen, setBulkModalOpen] = useState(false)
   const [bulkWaktuPulang, setBulkWaktuPulang] = useState('14:00')
   const [isBulking, setIsBulking] = useState(false)
+
+  // Modal Bulk Masuk State
+  const [bulkMasukModalOpen, setBulkMasukModalOpen] = useState(false)
+  const [bulkWaktuMasuk, setBulkWaktuMasuk] = useState('06:45')
+  const [isBulkingMasuk, setIsBulkingMasuk] = useState(false)
 
   // Delete State
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -205,6 +210,32 @@ export default function AbsensiManagement({ initialDate, initialList, initialSta
     }
   }
 
+  // Handle Bulk Fill Jam Masuk
+  const handleBulkFillMasuk = async () => {
+    if (!bulkWaktuMasuk) {
+      toast.error('Isi jam masuk terlebih dahulu')
+      return
+    }
+
+    setIsBulkingMasuk(true)
+    try {
+      const formattedTime = bulkWaktuMasuk.length === 5 ? `${bulkWaktuMasuk}:00` : bulkWaktuMasuk
+      const res = await bulkFillWaktuMasuk(selectedDate, formattedTime)
+
+      if (res.success) {
+        toast.success(res.message || 'Berhasil mengisi jam masuk massal')
+        setBulkMasukModalOpen(false)
+        await loadData(selectedDate)
+      } else {
+        toast.error(res.error || 'Gagal melakukan aksi massal')
+      }
+    } catch {
+      toast.error('Terjadi kesalahan saat pengisian massal')
+    } finally {
+      setIsBulkingMasuk(false)
+    }
+  }
+
   // Handle Delete / Reset Attendance
   const handleDeleteAttendance = async (item: TeacherAttendanceItem) => {
     if (!confirm(`Apakah Anda yakin ingin menghapus data absensi ${item.profile.nama} pada tanggal ${selectedDate}? Status akan kembali ke 'Belum Absen'.`)) {
@@ -288,7 +319,15 @@ export default function AbsensiManagement({ initialDate, initialList, initialSta
             Refresh
           </Button>
 
-          {/* Bulk Action Button */}
+          {/* Bulk Action Buttons */}
+          <Button
+            onClick={() => setBulkMasukModalOpen(true)}
+            className="bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-md shadow-emerald-700/20 font-medium"
+          >
+            <Clock className="w-4 h-4 mr-2" />
+            Isi Jam Masuk Massal ({stats.belumAbsen})
+          </Button>
+
           <Button
             onClick={() => setBulkModalOpen(true)}
             className="bg-amber-600 hover:bg-amber-700 text-white rounded-xl shadow-md shadow-amber-600/20 font-medium"
@@ -821,6 +860,77 @@ export default function AbsensiManagement({ initialDate, initialList, initialSta
                     </>
                   ) : (
                     `Terapkan ke ${stats.belumPulang} Guru`
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL BULK FILL WAKTU MASUK */}
+      {bulkMasukModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="bg-emerald-700 text-white p-5 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-lg flex items-center gap-2">
+                  <Clock className="w-5 h-5" /> Isi Jam Masuk Massal
+                </h3>
+                <p className="text-xs text-emerald-100">Tanggal: {selectedDate}</p>
+              </div>
+              <button
+                onClick={() => setBulkMasukModalOpen(false)}
+                className="text-emerald-200 hover:text-white text-lg font-bold p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <p className="text-xs text-emerald-900 leading-relaxed">
+                  Aksi ini akan mengisi status <strong>Hadir</strong> dan jam masuk untuk <strong className="font-bold">{stats.belumAbsen} guru</strong> yang <span className="underline">belum memiliki catatan absensi sama sekali</span> (tidak menimpa guru yang sudah Izin, Sakit, atau Alpha).
+                </p>
+              </div>
+
+              <div>
+                <Label htmlFor="bulkMasukTime" className="text-xs font-bold text-gray-700 mb-1.5 block">
+                  Pilih Jam Masuk Default
+                </Label>
+                <Input
+                  id="bulkMasukTime"
+                  type="time"
+                  value={bulkWaktuMasuk}
+                  onChange={(e) => setBulkWaktuMasuk(e.target.value)}
+                  className="rounded-xl border-gray-200 text-lg font-mono text-center font-bold"
+                  required
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setBulkMasukModalOpen(false)}
+                  className="rounded-xl border-gray-200"
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleBulkFillMasuk}
+                  disabled={isBulkingMasuk || stats.belumAbsen === 0}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-md shadow-emerald-700/20"
+                >
+                  {isBulkingMasuk ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Memproses Massal...
+                    </>
+                  ) : (
+                    `Terapkan ke ${stats.belumAbsen} Guru`
                   )}
                 </Button>
               </div>

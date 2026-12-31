@@ -2,6 +2,8 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache'
+import { getHolidayInfo } from '@/lib/holidays'
+import { CustomHoliday } from '@/lib/types'
 
 // ── CACHED READERS ────────────────────────────────────────────────────────────
 
@@ -45,9 +47,10 @@ const getCachedAttendancesByDate = unstable_cache(
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
 
 export async function getAdminDashboardData(date: string) {
-  const [guruProfiles, attendanceRows] = await Promise.all([
+  const [guruProfiles, attendanceRows, settings] = await Promise.all([
     getCachedAllGuru(),
     getCachedAttendancesByDate(date),
+    getCachedSchoolSettings(),
   ])
   const attendanceByUser = new Map(attendanceRows.map((attendance) => [attendance.user_id, attendance]))
 
@@ -72,6 +75,7 @@ export async function getAdminDashboardData(date: string) {
   return {
     stats: { totalGuru, hadirTepat, terlambat, izinSakit, alpha, belumAbsen },
     attendanceList,
+    holidayInfo: getHolidayInfo(date, settings),
   }
 }
 
@@ -272,6 +276,52 @@ export async function bulkFillWaktuPulang(tanggal: string, waktuPulang: string) 
   return { success: true, count: ids.length, message: `Berhasil mengisi jam pulang untuk ${ids.length} guru.` }
 }
 
+export async function bulkFillWaktuMasuk(tanggal: string, waktuMasuk: string) {
+  const admin = createAdminClient()
+
+  const [guruProfiles, { data: existingRows, error: fetchError }, settings] = await Promise.all([
+    getCachedAllGuru(),
+    admin.from('attendances').select('user_id').eq('tanggal', tanggal),
+    getCachedSchoolSettings(),
+  ])
+
+  if (fetchError) return { success: false, error: fetchError.message }
+
+  const existingUserIds = new Set((existingRows ?? []).map((r) => r.user_id))
+  const missingTeachers = guruProfiles.filter((g) => !existingUserIds.has(g.id))
+
+  if (missingTeachers.length === 0) {
+    return { success: true, count: 0, message: 'Semua guru sudah memiliki catatan absensi pada tanggal ini.' }
+  }
+
+  let statusMasuk: 'Tepat Waktu' | 'Terlambat' = 'Tepat Waktu'
+  if (settings?.jam_masuk) {
+    statusMasuk = waktuMasuk > settings.jam_masuk ? 'Terlambat' : 'Tepat Waktu'
+  }
+
+  const rowsToInsert = missingTeachers.map((guru) => ({
+    user_id: guru.id,
+    tanggal,
+    status_kehadiran: 'Hadir',
+    waktu_masuk: waktuMasuk,
+    status_masuk: statusMasuk,
+  }))
+
+  const { error: insertError } = await admin.from('attendances').insert(rowsToInsert)
+
+  if (insertError) return { success: false, error: insertError.message }
+
+  revalidateTag('attendances')
+  revalidatePath('/admin')
+  revalidatePath('/admin/absensi')
+  revalidatePath('/admin/laporan')
+  return {
+    success: true,
+    count: rowsToInsert.length,
+    message: `Berhasil mengisi jam masuk untuk ${rowsToInsert.length} guru.`,
+  }
+}
+
 export async function deleteAttendanceRecord(userId: string, tanggal: string) {
   const admin = createAdminClient()
   const { error } = await admin
@@ -360,6 +410,38 @@ export async function updateJadwalHarian(jadwal: Record<string, { masuk: string;
   if (error) return { success: false, error: error.message }
   revalidateTag('school-settings')
   revalidatePath('/admin/qr')
+  return { success: true }
+}
+
+export async function setCustomHoliday(date: string, isHoliday: boolean, reason?: string) {
+  const admin = createAdminClient()
+  const { data: settings, error: fetchError } = await admin
+    .from('school_settings')
+    .select('custom_holidays')
+    .eq('id', 1)
+    .single()
+
+  if (fetchError) return { success: false, error: fetchError.message }
+
+  const existing: CustomHoliday[] = Array.isArray(settings?.custom_holidays)
+    ? settings.custom_holidays
+    : []
+
+  const filtered = existing.filter((item) => item?.date !== date)
+  const updated = isHoliday
+    ? [...filtered, { date, reason: reason?.trim() || 'Hari Libur Sekolah' }]
+    : filtered
+
+  const { error } = await admin
+    .from('school_settings')
+    .update({ custom_holidays: updated })
+    .eq('id', 1)
+
+  if (error) return { success: false, error: error.message }
+
+  revalidateTag('school-settings')
+  revalidatePath('/admin')
+  revalidatePath('/guru')
   return { success: true }
 }
 

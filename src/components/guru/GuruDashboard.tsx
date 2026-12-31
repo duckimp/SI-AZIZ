@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import dynamic from 'next/dynamic'
-import { Profile, SchoolSettings, Attendance } from '@/lib/types'
-import { scanAttendance } from '@/app/actions/attendance'
+import { Profile, SchoolSettings, Attendance, HolidayInfo } from '@/lib/types'
+import { scanAttendance, submitGuruAbsence, getMyMonthlyAttendance } from '@/app/actions/attendance'
 import { checkGpsRadius, playBeepSound, vibrate, formatTime } from '@/lib/utils'
 import DigitalClock from './DigitalClock'
 import ScanSuccessModal from './ScanSuccessModal'
@@ -21,7 +21,8 @@ const QrScanner = dynamic(() => import('./QrScanner'), {
 import { Badge } from '@/components/ui/badge'
 import {
   CheckCircle2, Clock, LogOut, MapPin, AlertCircle,
-  CalendarCheck, User, Sparkles, RefreshCw, ShieldCheck, X, ArrowUpCircle
+  CalendarCheck, User, Sparkles, RefreshCw, ShieldCheck, X, ArrowUpCircle,
+  History, ChevronRight, FileText, CalendarDays, CalendarOff
 } from 'lucide-react'
 import NextImage from 'next/image'
 
@@ -29,6 +30,7 @@ interface Props {
   profile: Profile
   settings: SchoolSettings | null
   todayAttendance: Attendance | null
+  holidayInfo?: HolidayInfo
 }
 
 type ScanState = 'idle' | 'scanning' | 'processing' | 'success' | 'error' | 'done'
@@ -36,7 +38,7 @@ type ScanState = 'idle' | 'scanning' | 'processing' | 'success' | 'error' | 'don
 // Versi tampilan aplikasi saat ini (ganti string ini saat ingin memicu banner update ke semua guru)
 const APP_VERSION = '2026.10.17-light'
 
-export default function GuruDashboard({ profile, settings, todayAttendance }: Props) {
+export default function GuruDashboard({ profile, settings, todayAttendance, holidayInfo }: Props) {
   // Helper: get today's date in Asia/Jakarta
   const getJakartaDate = () =>
     new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date())
@@ -63,6 +65,57 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
   const [hasNewUpdate, setHasNewUpdate] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
   const [showLogoutModal, setShowLogoutModal] = useState(false)
+
+  // Izin / Sakit Modal state
+  const [showAbsenceModal, setShowAbsenceModal] = useState(false)
+  const [absenceType, setAbsenceType] = useState<'Izin' | 'Sakit'>('Izin')
+  const [absenceNote, setAbsenceNote] = useState('')
+  const [isSubmittingAbsence, setIsSubmittingAbsence] = useState(false)
+  const [absenceError, setAbsenceError] = useState('')
+
+  // Riwayat Absensi Modal state
+  const [showHistoryModal, setShowHistoryModal] = useState(false)
+  const [historyMonth, setHistoryMonth] = useState(() => getJakartaDate().slice(0, 7))
+  const [historyList, setHistoryList] = useState<Attendance[]>([])
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false)
+
+  const loadHistory = async (month: string) => {
+    setIsLoadingHistory(true)
+    try {
+      const data = await getMyMonthlyAttendance(month)
+      setHistoryList(data as Attendance[])
+    } finally {
+      setIsLoadingHistory(false)
+    }
+  }
+
+  const openHistoryModal = () => {
+    setShowHistoryModal(true)
+    loadHistory(historyMonth)
+  }
+
+  const handleAbsenceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAbsenceError('')
+    setIsSubmittingAbsence(true)
+    try {
+      const res = await submitGuruAbsence({
+        statusKehadiran: absenceType,
+        keterangan: absenceNote,
+      })
+      if (res.success && res.attendance) {
+        setAttendance(res.attendance as Attendance)
+        setShowAbsenceModal(false)
+        setAbsenceNote('')
+      } else {
+        setAbsenceError(res.message || 'Gagal mengirim pengajuan.')
+      }
+    } catch {
+      setAbsenceError('Terjadi kesalahan. Coba lagi.')
+    } finally {
+      setIsSubmittingAbsence(false)
+    }
+  }
 
   // Cek versi aplikasi di localStorage saat pertama kali dimuat
   useEffect(() => {
@@ -161,7 +214,10 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
     }
   }
 
-  const isDone = attendance?.waktu_masuk && attendance?.waktu_pulang
+  const isAbsentToday = Boolean(
+    attendance && ['Izin', 'Sakit', 'Alpha'].includes(attendance.status_kehadiran)
+  )
+  const isDone = Boolean(attendance?.waktu_masuk && attendance?.waktu_pulang)
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-900 flex flex-col justify-between">
@@ -222,6 +278,19 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
               </div>
             </div>
           </div>
+
+          {/* Tombol Riwayat Absensi Saya (Area Hijau, di bawah Profile Card) */}
+          <button
+            type="button"
+            onClick={openHistoryModal}
+            className="mt-3 w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-all active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-2">
+              <History size={15} className="text-emerald-200" />
+              <span>Riwayat Absensi Saya</span>
+            </span>
+            <ChevronRight size={15} className="text-emerald-200" />
+          </button>
         </header>
 
         {/* Main Content (Light Theme - Anti-Silau) */}
@@ -257,6 +326,17 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
                     )}
                   </div>
                 </div>
+              ) : isAbsentToday ? (
+                <div>
+                  <p className="text-gray-400 font-bold text-lg font-mono">--:--</p>
+                  <span className={`inline-block mt-1 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                    attendance?.status_kehadiran === 'Sakit'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-blue-50 text-blue-700 border-blue-200'
+                  }`}>
+                    {attendance?.status_kehadiran}
+                  </span>
+                </div>
               ) : (
                 <div>
                   <p className="text-gray-400 font-bold text-lg font-mono">--:--</p>
@@ -286,6 +366,17 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
                       Sudah Pulang ✓
                     </Badge>
                   </div>
+                </div>
+              ) : isAbsentToday ? (
+                <div>
+                  <p className="text-gray-400 font-bold text-lg font-mono">--:--</p>
+                  <span className={`inline-block mt-1 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                    attendance?.status_kehadiran === 'Sakit'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-blue-50 text-blue-700 border-blue-200'
+                  }`}>
+                    {attendance?.status_kehadiran}
+                  </span>
                 </div>
               ) : (
                 <div>
@@ -320,24 +411,88 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
           )}
 
           {/* Main Action Scan Button */}
-          {!isDone ? (
-            <button
-              onClick={() => startScanner()}
-              disabled={scanState === 'processing'}
-              className={`w-full py-5 rounded-2xl font-bold text-lg flex items-center justify-center gap-3 transition-all duration-200 shadow-xl
-                bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-amber-500/30 active:scale-[0.98]
-                ${scanState === 'processing' ? 'opacity-70 cursor-not-allowed' : ''}
-              `}
-            >
-              {scanState === 'processing' ? (
-                <>
-                  <div className="w-6 h-6 border-3 border-white/40 border-t-white rounded-full animate-spin" />
-                  <span>Memvalidasi Lokasi & Presensi...</span>
-                </>
-              ) : (
-                <span className="font-extrabold tracking-wide">{getScanButtonLabel()}</span>
+          {holidayInfo?.isHoliday ? (
+            <div className="space-y-3">
+              <div className="w-full py-3.5 px-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 shadow-sm">
+                <CalendarOff size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-bold text-sm">
+                    Hari Ini Libur
+                  </p>
+                  {holidayInfo.reason && (
+                    <p className="text-xs text-amber-800 mt-0.5 break-words">
+                      {holidayInfo.reason}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled
+                className="w-full py-5 rounded-2xl font-bold text-base flex items-center justify-center gap-2 bg-gray-200 text-gray-500 cursor-not-allowed border border-gray-300"
+              >
+                <span>Scan Absen Dinonaktifkan (Hari Libur)</span>
+              </button>
+            </div>
+          ) : isAbsentToday ? (
+            <div className="space-y-3">
+              <div className="w-full py-3.5 px-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-2.5 shadow-sm">
+                <FileText size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-bold text-sm">
+                    Hari ini tidak masuk ({attendance?.status_kehadiran})
+                  </p>
+                  {attendance?.keterangan && (
+                    <p className="text-xs text-rose-700 mt-0.5 break-words">
+                      Keterangan: {attendance.keterangan}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled
+                className="w-full py-5 rounded-2xl font-bold text-base flex items-center justify-center gap-2 bg-gray-200 text-gray-500 cursor-not-allowed border border-gray-300"
+              >
+                <span>Scan Absen Dinonaktifkan ({attendance?.status_kehadiran})</span>
+              </button>
+            </div>
+          ) : !isDone ? (
+            <div className="space-y-2.5">
+              <button
+                onClick={() => startScanner()}
+                disabled={scanState === 'processing'}
+                className={`w-full py-5 rounded-2xl font-bold text-lg flex items-center justify-center gap-3 transition-all duration-200 shadow-xl
+                  bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-amber-500/30 active:scale-[0.98]
+                  ${scanState === 'processing' ? 'opacity-70 cursor-not-allowed' : ''}
+                `}
+              >
+                {scanState === 'processing' ? (
+                  <>
+                    <div className="w-6 h-6 border-3 border-white/40 border-t-white rounded-full animate-spin" />
+                    <span>Memvalidasi Lokasi & Presensi...</span>
+                  </>
+                ) : (
+                  <span className="font-extrabold tracking-wide">{getScanButtonLabel()}</span>
+                )}
+              </button>
+
+              {!attendance && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAbsenceError('')
+                    setShowAbsenceModal(true)
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-[0.99]"
+                >
+                  <FileText size={14} />
+                  <span>Tidak Bisa Hadir? Ajukan Izin / Sakit</span>
+                </button>
               )}
-            </button>
+            </div>
           ) : (
             <div className="w-full py-5 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-800 flex items-center justify-center gap-3 shadow-sm">
               <CheckCircle2 size={24} className="text-emerald-600" />
@@ -447,6 +602,179 @@ export default function GuruDashboard({ profile, settings, todayAttendance }: Pr
           scanType={successData.type}
           onClose={() => setScanState('idle')}
         />
+      )}
+
+      {/* MODAL AJUKAN IZIN / SAKIT */}
+      {showAbsenceModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-rose-600 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-base">Ajukan Tidak Masuk</h3>
+                <p className="text-xs text-rose-100">Otomatis tercatat di absensi admin</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAbsenceModal(false)}
+                className="p-1 text-rose-100 hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleAbsenceSubmit} className="p-5 space-y-4">
+              {absenceError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-xl">
+                  {absenceError}
+                </div>
+              )}
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-2">
+                  Pilih Status
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(['Izin', 'Sakit'] as const).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setAbsenceType(type)}
+                      className={`py-2.5 px-3 rounded-xl text-sm font-bold border transition-all ${
+                        absenceType === type
+                          ? type === 'Sakit'
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                            : 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                          : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                      }`}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">
+                  Keterangan <span className="font-normal text-gray-400">(opsional)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={absenceNote}
+                  onChange={(e) => setAbsenceNote(e.target.value)}
+                  placeholder="Contoh: Sakit demam / Ada urusan keluarga"
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAbsenceModal(false)}
+                  disabled={isSubmittingAbsence}
+                  className="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-600 text-sm font-semibold hover:bg-gray-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingAbsence}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-md shadow-rose-600/20 disabled:opacity-60"
+                >
+                  {isSubmittingAbsence ? 'Menyimpan...' : 'Kirim'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL RIWAYAT ABSENSI SAYA */}
+      {showHistoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-emerald-800 text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <CalendarDays size={18} className="text-emerald-200" />
+                <div>
+                  <h3 className="font-bold text-base">Riwayat Absensi Saya</h3>
+                  <p className="text-[11px] text-emerald-200">{profile.nama}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                className="p-1 text-emerald-200 hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0 bg-gray-50/70">
+              <span className="text-xs font-bold text-gray-600">Pilih Bulan</span>
+              <input
+                type="month"
+                value={historyMonth}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setHistoryMonth(val)
+                  loadHistory(val)
+                }}
+                className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-800"
+              />
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1 space-y-2.5">
+              {isLoadingHistory ? (
+                <div className="py-10 flex flex-col items-center justify-center text-gray-400 text-xs gap-2">
+                  <RefreshCw size={20} className="animate-spin text-emerald-600" />
+                  <span>Memuat riwayat absensi...</span>
+                </div>
+              ) : historyList.length === 0 ? (
+                <div className="py-10 text-center text-gray-400 text-xs">
+                  Belum ada catatan absensi di bulan ini.
+                </div>
+              ) : (
+                historyList.map((row) => (
+                  <div
+                    key={row.id}
+                    className="p-3 rounded-2xl border border-gray-100 bg-gray-50/60 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-gray-900">
+                        {new Date(`${row.tanggal}T00:00:00`).toLocaleDateString('id-ID', {
+                          weekday: 'short',
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                      <p className="text-[11px] text-gray-500 mt-0.5 font-mono">
+                        {row.status_kehadiran === 'Hadir'
+                          ? `Masuk ${row.waktu_masuk ? formatTime(row.waktu_masuk) : '--:--'} • Pulang ${row.waktu_pulang ? formatTime(row.waktu_pulang) : '--:--'}`
+                          : row.keterangan || 'Tidak ada keterangan'}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                        row.status_kehadiran === 'Hadir'
+                          ? row.status_masuk === 'Terlambat'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : row.status_kehadiran === 'Sakit'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                      }`}
+                    >
+                      {row.status_kehadiran === 'Hadir'
+                        ? row.status_masuk || 'Hadir'
+                        : row.status_kehadiran}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Logout Confirmation Modal */}

@@ -1,12 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { DashboardStats } from '@/lib/types'
-import { Profile } from '@/lib/types'
+import { DashboardStats, HolidayInfo, Profile } from '@/lib/types'
+import { setCustomHoliday } from '@/app/actions/admin'
 import { formatTime } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Calendar, Plus, Loader2, CalendarDays, AlertCircle, CheckCircle, Users, CheckCircle2, Clock, XCircle, UserX, TrendingUp } from 'lucide-react'
+import { Calendar, Plus, Loader2, CalendarDays, AlertCircle, CheckCircle, Users, CheckCircle2, Clock, XCircle, UserX, TrendingUp, CalendarOff } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface AttendanceItem {
@@ -24,11 +24,43 @@ interface Props {
   stats: DashboardStats
   attendanceList: AttendanceItem[]
   today: string
+  initialHolidayInfo?: HolidayInfo
 }
 
-export default function AdminDashboard({ stats, attendanceList, today }: Props) {
+export default function AdminDashboard({ stats, attendanceList, today, initialHolidayInfo }: Props) {
   const [selectedDate, setSelectedDate] = useState(today)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [holidayInfo, setHolidayInfo] = useState<HolidayInfo>(
+    initialHolidayInfo ?? { isHoliday: false, reason: null, source: null }
+  )
+  const [showHolidayModal, setShowHolidayModal] = useState(false)
+  const [holidayReason, setHolidayReason] = useState('')
+  const [isSavingHoliday, setIsSavingHoliday] = useState(false)
+
+  const handleSetCustomHoliday = async (markAsHoliday: boolean) => {
+    setIsSavingHoliday(true)
+    try {
+      const reason = holidayReason.trim() || 'Hari Libur Sekolah'
+      const res = await setCustomHoliday(today, markAsHoliday, reason)
+      if (res.success) {
+        if (markAsHoliday) {
+          setHolidayInfo({ isHoliday: true, reason, source: 'custom' })
+          toast.success('Hari ini ditandai sebagai hari libur')
+        } else {
+          setHolidayInfo({ isHoliday: false, reason: null, source: null })
+          toast.success('Status libur khusus hari ini dibatalkan')
+        }
+        setShowHolidayModal(false)
+        setHolidayReason('')
+      } else {
+        toast.error(res.error || 'Gagal memperbarui status libur')
+      }
+    } catch {
+      toast.error('Terjadi kesalahan saat menyimpan status libur')
+    } finally {
+      setIsSavingHoliday(false)
+    }
+  }
 
   const statCards = [
     { label: 'Total Guru', value: stats.totalGuru, icon: Users, color: 'bg-blue-50 text-blue-600 border-blue-100' },
@@ -125,6 +157,28 @@ export default function AdminDashboard({ stats, attendanceList, today }: Props) 
               </>
             )}
           </Button>
+          {holidayInfo.source === 'custom' ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleSetCustomHoliday(false)}
+              disabled={isSavingHoliday}
+              className="w-full sm:w-auto border-rose-200 text-rose-700 hover:bg-rose-50"
+            >
+              <CalendarOff className="w-4 h-4 mr-2" />
+              {isSavingHoliday ? 'Menyimpan...' : 'Batalkan Libur Hari Ini'}
+            </Button>
+          ) : !holidayInfo.isHoliday ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowHolidayModal(true)}
+              className="w-full sm:w-auto border-amber-300 text-amber-800 hover:bg-amber-50"
+            >
+              <CalendarOff className="w-4 h-4 mr-2" />
+              Tandai Hari Ini Libur
+            </Button>
+          ) : null}
           {isFutureDate && (
             <Badge variant="secondary" className="text-xs">
               <Calendar className="w-3 h-3 mr-1" />
@@ -139,6 +193,87 @@ export default function AdminDashboard({ stats, attendanceList, today }: Props) 
           )}
         </div>
       </div>
+
+      {/* Holiday Status Banner */}
+      {holidayInfo.isHoliday && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <CalendarOff className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-amber-900">
+                Hari Ini Libur: {holidayInfo.reason || 'Hari Libur'}
+              </p>
+              <p className="text-xs text-amber-700">
+                {holidayInfo.source === 'national'
+                  ? 'Terdeteksi otomatis dari kalender libur nasional Indonesia.'
+                  : holidayInfo.source === 'custom'
+                  ? 'Ditandai libur khusus oleh admin. Tombol absen guru otomatis dinonaktifkan.'
+                  : 'Sesuai jadwal libur mingguan sekolah.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tandai Libur Hari Ini */}
+      {showHolidayModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="bg-amber-600 text-white p-5 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-lg flex items-center gap-2">
+                  <CalendarOff className="w-5 h-5" /> Tandai Hari Ini Libur
+                </h3>
+                <p className="text-xs text-amber-100">{dateStr}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHolidayModal(false)}
+                className="text-amber-100 hover:text-white font-bold p-1"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Jika ditandai libur, dashboard guru akan menampilkan keterangan libur dan menonaktifkan tombol scan absen serta pengajuan izin hari ini.
+              </p>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1.5">
+                  Keterangan Libur <span className="font-normal text-gray-400">(opsional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={holidayReason}
+                  onChange={(e) => setHolidayReason(e.target.value)}
+                  placeholder="Contoh: Libur Kegiatan Sekolah / Cuti Bersama"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowHolidayModal(false)}
+                  disabled={isSavingHoliday}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleSetCustomHoliday(true)}
+                  disabled={isSavingHoliday}
+                  className="bg-amber-600 hover:bg-amber-700 text-white"
+                >
+                  {isSavingHoliday ? 'Menyimpan...' : 'Simpan Libur Hari Ini'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">

@@ -14,6 +14,17 @@ export interface JadwalHari {
   libur: boolean
 }
 
+export interface CustomHoliday {
+  date: string
+  reason: string
+}
+
+export interface HolidayInfo {
+  isHoliday: boolean
+  reason: string | null
+  source: 'jadwal' | 'custom' | 'national' | null
+}
+
 export interface SchoolSettings {
   id: number
   nama_sekolah: string
@@ -24,6 +35,7 @@ export interface SchoolSettings {
   jam_masuk: string        // legacy fallback
   jam_pulang: string       // legacy fallback
   jadwal_harian: Record<string, JadwalHari> | null
+  custom_holidays?: CustomHoliday[] | null
 }
 
 export interface Attendance {

@@ -19,7 +19,8 @@ CREATE TABLE public.school_settings (
     longitude DOUBLE PRECISION NOT NULL, -- Long MI Nur Aziz
     max_radius_meters INT DEFAULT 50,    -- Max radius GPS
     jam_masuk TIME DEFAULT '07:00:00',
-    jam_pulang TIME DEFAULT '14:00:00'
+    jam_pulang TIME DEFAULT '14:00:00',
+    custom_holidays JSONB DEFAULT '[]'::jsonb
 );
 
 -- 3. TABEL ABSENSI (ATTENDANCE)

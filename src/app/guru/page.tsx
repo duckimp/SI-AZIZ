@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import GuruDashboard from '@/components/guru/GuruDashboard'
+import { getHolidayInfo } from '@/lib/holidays'
 
 export const metadata = {
   title: 'Absensi | Si-Aziz',
@@ -30,11 +31,14 @@ export default async function GuruPage() {
 
   if (!profile) redirect('/login')
 
+  const holidayInfo = getHolidayInfo(today, settings)
+
   return (
     <GuruDashboard
       profile={profile}
       settings={settings}
       todayAttendance={todayAttendance}
+      holidayInfo={holidayInfo}
     />
   )
 }

@@ -8,7 +8,14 @@ export const metadata = {
 
 export default async function AdminPage() {
   const today = getTodayDate()
-  const { stats, attendanceList } = await getAdminDashboardData(today)
+  const { stats, attendanceList, holidayInfo } = await getAdminDashboardData(today)
 
-  return <AdminDashboard stats={stats} attendanceList={attendanceList} today={today} />
+  return (
+    <AdminDashboard
+      stats={stats}
+      attendanceList={attendanceList}
+      today={today}
+      initialHolidayInfo={holidayInfo}
+    />
+  )
 }

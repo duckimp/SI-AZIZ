@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { getAttendanceStatus, getTodayDate, getCurrentTime, getTodayDayOfWeek } from '@/lib/utils'
+import { getHolidayInfo } from '@/lib/holidays'
 
 export async function scanAttendance(qrToken: string, distance: number) {
   const supabase = createClient()
@@ -29,10 +30,13 @@ export async function scanAttendance(qrToken: string, distance: number) {
   const dayOfWeek = getTodayDayOfWeek()
   const jadwal = settings.jadwal_harian?.[dayOfWeek]
   const jamMasukHari = jadwal?.masuk ? jadwal.masuk + ':00' : settings.jam_masuk
-  const isLibur = jadwal?.libur ?? false
+  const holidayInfo = getHolidayInfo(today, settings)
 
-  if (isLibur) {
-    return { success: false, message: 'Hari ini adalah hari libur.' }
+  if (holidayInfo.isHoliday) {
+    return {
+      success: false,
+      message: `Hari ini adalah hari libur${holidayInfo.reason ? ` (${holidayInfo.reason})` : ''}.`,
+    }
   }
 
   // Check existing attendance for today
@@ -112,4 +116,92 @@ export async function getMyTodayAttendance() {
     .single()
 
   return data
+}
+
+export async function submitGuruAbsence(data: {
+  statusKehadiran: 'Izin' | 'Sakit'
+  keterangan?: string
+}) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, message: 'Tidak terautentikasi.' }
+
+  const today = getTodayDate()
+
+  const [{ data: settings }, { data: existing }] = await Promise.all([
+    supabase.from('school_settings').select('jadwal_harian, custom_holidays').eq('id', 1).single(),
+    supabase
+      .from('attendances')
+      .select('id, status_kehadiran')
+      .eq('user_id', user.id)
+      .eq('tanggal', today)
+      .maybeSingle(),
+  ])
+
+  const holidayInfo = getHolidayInfo(today, settings)
+  if (holidayInfo.isHoliday) {
+    return {
+      success: false,
+      message: `Hari ini adalah hari libur${holidayInfo.reason ? ` (${holidayInfo.reason})` : ''}.`,
+    }
+  }
+
+  if (existing) {
+    return {
+      success: false,
+      message: `Anda sudah tercatat (${existing.status_kehadiran}) hari ini.`,
+    }
+  }
+
+  const { data: inserted, error } = await supabase
+    .from('attendances')
+    .insert({
+      user_id: user.id,
+      tanggal: today,
+      status_kehadiran: data.statusKehadiran,
+      keterangan: data.keterangan?.trim() || null,
+      waktu_masuk: null,
+      waktu_pulang: null,
+      status_masuk: null,
+    })
+    .select()
+    .single()
+
+  if (error) return { success: false, message: `Error: ${error.message}` }
+
+  revalidateTag('attendances')
+  revalidatePath('/guru')
+  revalidatePath('/admin')
+  revalidatePath('/admin/absensi')
+  revalidatePath('/admin/laporan')
+
+  return {
+    success: true,
+    attendance: inserted,
+    message: `Pengajuan ${data.statusKehadiran} hari ini berhasil dicatat.`,
+  }
+}
+
+export async function getMyMonthlyAttendance(monthPrefix?: string) {
+  const supabase = createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+
+  const defaultMonth = getTodayDate().slice(0, 7)
+  const targetMonth = monthPrefix && /^\d{4}-\d{2}$/.test(monthPrefix) ? monthPrefix : defaultMonth
+  const [yearStr, monthStr] = targetMonth.split('-')
+  const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
+
+  const startDate = `${targetMonth}-01`
+  const endDate = `${targetMonth}-${String(lastDay).padStart(2, '0')}`
+
+  const { data } = await supabase
+    .from('attendances')
+    .select('*')
+    .eq('user_id', user.id)
+    .gte('tanggal', startDate)
+    .lte('tanggal', endDate)
+    .order('tanggal', { ascending: false })
+
+  return data ?? []
 }
